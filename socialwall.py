@@ -38,7 +38,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 import updater
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 
 BASE = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe, pas dans _internal
@@ -79,6 +79,7 @@ UA_DESKTOP = (
 DEFAULT_CONFIG = {
     "column_width": 400,
     "zoom": 0.9,
+    "load_delay_ms": 900,
     "services": [
         {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": True},
         {"name": "Instagram", "url": "https://www.instagram.com/direct/inbox/", "ua": "mobile", "on": True},
@@ -106,6 +107,7 @@ def load_config() -> dict:
         cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     cfg.setdefault("column_width", 400)
     cfg.setdefault("zoom", 0.9)
+    cfg.setdefault("load_delay_ms", 900)
     cfg.setdefault("services", [])
     # Ajoute les réseaux apparus dans une nouvelle version, sans toucher aux préférences existantes.
     known = {s.get("name") for s in cfg["services"]}
@@ -137,6 +139,8 @@ class Column(QWidget):
         profile.setPersistentCookiesPolicy(
             QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies
         )
+        profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.DiskHttpCache)
+        profile.setHttpCacheMaximumSize(512 * 1024 * 1024)
         profile.setHttpUserAgent(UA_MOBILE if service.get("ua", "mobile") == "mobile" else UA_DESKTOP)
 
         self.view = QWebEngineView(self)
@@ -145,7 +149,8 @@ class Column(QWidget):
         page = QWebEnginePage(profile, self.view)
         self.view.setPage(page)
         self.view.setZoomFactor(zoom)
-        self.view.load(QUrl(service["url"]))
+        self.url = service["url"]
+        self._started = False
         self.profile = profile
 
         header = QWidget(self)
@@ -183,6 +188,13 @@ class Column(QWidget):
                 f"background:{'#22c55e' if ok else '#ef4444'};border-radius:4px;"
             )
         )
+
+    def start(self) -> None:
+        """Chargement différé : évite cinq moteurs Chromium qui démarrent en même temps."""
+        if self._started:
+            return
+        self._started = True
+        self.view.load(QUrl(self.url))
 
 
 class UpdateChecker(QObject):
@@ -412,6 +424,9 @@ class Wall(QMainWindow):
         col = Column(service, self.cfg["column_width"], self.cfg["zoom"], self)
         self.columns.append(col)
         self.row.addWidget(col)
+        index = len(self.columns) - 1
+        delay = int(self.cfg.get("load_delay_ms", 900))
+        QTimer.singleShot(index * delay, col.start)
 
     def reload_all(self):
         for c in self.columns:

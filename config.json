@@ -1,6 +1,7 @@
 {
-  "column_width": 272,
+  "column_width": 400,
   "zoom": 0.9,
+  "load_delay_ms": 900,
   "services": [
     {
       "name": "LinkedIn",
