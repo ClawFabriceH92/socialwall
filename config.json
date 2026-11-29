@@ -1,0 +1,46 @@
+{
+  "column_width": 400,
+  "zoom": 0.9,
+  "services": [
+    {
+      "name": "LinkedIn",
+      "url": "https://www.linkedin.com/messaging/",
+      "ua": "mobile",
+      "on": true
+    },
+    {
+      "name": "Instagram",
+      "url": "https://www.instagram.com/direct/inbox/",
+      "ua": "mobile",
+      "on": true
+    },
+    {
+      "name": "X",
+      "url": "https://x.com/messages",
+      "ua": "mobile",
+      "on": true
+    },
+    {
+      "name": "Facebook",
+      "url": "https://www.facebook.com/messages/",
+      "ua": "mobile",
+      "on": false
+    },
+    {
+      "name": "WhatsApp",
+      "url": "https://web.whatsapp.com/",
+      "ua": "desktop",
+      "on": false
+    },
+    {
+      "name": "Gmail",
+      "url": "https://mail.google.com/",
+      "ua": "mobile",
+      "on": false
+    }
+  ],
+  "window": [
+    1400,
+    980
+  ]
+}

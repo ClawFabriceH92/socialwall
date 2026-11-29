@@ -1,0 +1,6 @@
+# sessions navigateur : jamais dans git
+profiles/
+capture-*.png
+__pycache__/
+*.pyc
+.venv/

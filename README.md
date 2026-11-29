@@ -1,0 +1,73 @@
+# SocialWall
+
+Un mur local de réseaux sociaux en colonnes : chaque réseau s'ouvre dans un vrai moteur Chromium,
+en vue mobile, avec sa propre session persistante. Tu te connectes une fois par réseau, et tu ne
+reconnectes que quand le site expire la session.
+
+## Pourquoi pas une simple page web
+
+Les réseaux interdisent l'affichage en iframe (`X-Frame-Options: sameorigin` chez LinkedIn,
+`DENY` chez Instagram et Facebook, `frame-ancestors` restreint chez WhatsApp). Il faut donc un
+moteur navigateur complet, un par colonne. C'est ce que fait Rambox, et c'est ce que fait ce script
+en plus léger.
+
+## Installation
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+# Debian/Ubuntu : bibliothèques système de QtWebEngine
+sudo apt install libxcb-cursor0 libasound2t64   # libasound2 sur Debian 12 et avant
+```
+
+## Lancer
+
+```bash
+./run.sh
+```
+
+Premier lancement : les colonnes affichent les pages de connexion. Connecte-toi dans chacune.
+Les cookies sont enregistrés dans `profiles/<réseau>/` et survivent à la fermeture.
+
+## Raccourcis
+
+- `Ctrl+R` : recharger toutes les colonnes
+- `Ctrl++` / `Ctrl+-` : zoom global
+- Le point coloré de chaque en-tête indique l'état : gris au repos, orange en chargement, vert chargé, rouge en échec.
+
+## Configurer les colonnes
+
+Tout est dans `config.json` :
+
+```json
+{
+  "column_width": 400,
+  "zoom": 0.9,
+  "services": [
+    {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": true}
+  ]
+}
+```
+
+- `ua` : `"mobile"` ou `"desktop"`. WhatsApp Web refuse la vue mobile, il lui faut `"desktop"`.
+- `on` : `false` pour masquer une colonne sans la supprimer.
+- `column_width` : largeur d'une colonne en pixels. 400 tient trois colonnes sur un écran 1440.
+
+## Ajouter un réseau
+
+Ajoute une entrée dans `services` avec son URL de messagerie et relance. Rien d'autre à faire :
+le profil et le dossier de session sont créés automatiquement.
+
+## Limites connues
+
+- Les sessions expirent : quand une colonne affiche la page de connexion, reconnecte-toi dedans.
+- Certains sites détectent l'automatisation et peuvent demander une vérification. L'usage est ici
+  manuel et normal, ce n'est pas du scraping.
+- Pas de compteur de non-lus agrégé en v1 : le mur montre les pages réelles. Un badge par colonne
+  demanderait d'injecter du JavaScript dans chaque page, fragile à chaque refonte du site.
+
+## Test sans écran
+
+```bash
+xvfb-run -s "-screen 0 1440x980x24" .venv/bin/python socialwall.py --selftest --seconds 12 --out capture.png
+```
