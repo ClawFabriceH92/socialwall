@@ -29,6 +29,22 @@ sudo apt install libxcb-cursor0 libasound2t64   # libasound2 sur Debian 12 et av
 Premier lancement : les colonnes affichent les pages de connexion. Connecte-toi dans chacune.
 Les cookies sont enregistrés dans `profiles/<réseau>/` et survivent à la fermeture.
 
+## Version Windows (.exe)
+
+Téléchargement : https://github.com/ClawFabriceH92/socialwall/releases/tag/v1.0.0
+
+Dézipper `SocialWall-Windows.zip`, puis lancer `SocialWall.exe`. L'exécutable est accompagné d'un
+dossier `_internal` : il doit rester à côté, c'est le moteur Chromium et Qt. C'est une contrainte de
+QtWebEngine, un exécutable unique extrairait 200 Mo à chaque lancement.
+
+Au premier démarrage, Windows SmartScreen peut afficher un avertissement : l'exécutable n'est pas
+signé. « Informations complémentaires » puis « Exécuter quand même ».
+
+`config.json` et le dossier `profiles/` (sessions) sont créés à côté du `.exe`.
+
+Reconstruire : pousser un tag `v1.0.0` sur GitHub, le workflow `build-windows.yml` produit l'exe et
+l'attache à la release.
+
 ## Raccourcis
 
 - `Ctrl+R` : recharger toutes les colonnes
