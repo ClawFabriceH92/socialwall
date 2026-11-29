@@ -4,3 +4,7 @@ capture-*.png
 __pycache__/
 *.pyc
 .venv/
+build-portable/
+*.zip
+SocialWall-portable.zip
+capture*.png

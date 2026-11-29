@@ -10,6 +10,7 @@ Auto-test :     python3 socialwall.py --selftest --out capture.png
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -194,7 +195,7 @@ class UpdateChecker(QObject):
         try:
             rel = updater.latest_release()
             tag = rel.get("tag_name") or ""
-            url = updater.asset_url(rel)
+            url = updater.pick_asset_url(rel, BASE)
             if tag and url and updater.is_newer(VERSION, tag):
                 self.available.emit(tag, url)
             else:
@@ -383,7 +384,7 @@ class Wall(QMainWindow):
         if not self._new_root:
             return
         try:
-            updater.apply(Path(self._new_root), BASE)
+            updater.apply(Path(self._new_root), BASE, os.getpid())
         except Exception as exc:
             QMessageBox.critical(self, "Mise à jour", f"Installation impossible :\n{exc}")
             return

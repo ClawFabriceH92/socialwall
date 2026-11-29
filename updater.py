@@ -57,6 +57,12 @@ def asset_url(release: dict, name: str = ASSET_NAME) -> str | None:
     return None
 
 
+def pick_asset_url(release: dict, base: Path) -> str | None:
+    """Version portable (Python embarqué) ou exécutable PyInstaller."""
+    name = "SocialWall-portable.zip" if (base / "portable.marker").exists() else ASSET_NAME
+    return asset_url(release, name)
+
+
 def download(url: str, dest: Path, progress=None) -> Path:
     req = urllib.request.Request(url, headers={"User-Agent": "SocialWall-Updater"})
     with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
@@ -81,31 +87,42 @@ def _source_root(staging: Path) -> Path:
     return staging
 
 
+def _launcher(install_dir: Path) -> Path:
+    vbs = install_dir / "SocialWall.vbs"
+    if vbs.exists():
+        return vbs
+    return install_dir / "SocialWall.exe"
+
+
 def stage(zip_path: Path) -> Path:
-    """Extrait le zip et retourne le dossier contenant le nouvel exe."""
+    """Extrait le zip et retourne le dossier contenant la nouvelle version."""
     staging = Path(tempfile.mkdtemp(prefix="socialwall-update-"))
     with zipfile.ZipFile(zip_path) as z:
         z.extractall(staging)
     root = _source_root(staging)
-    if not (root / "SocialWall.exe").exists():
-        raise RuntimeError("Archive inattendue : SocialWall.exe absent.")
+    if not (root / "SocialWall.exe").exists() and not (root / "socialwall.py").exists():
+        raise RuntimeError("Archive inattendue : ni SocialWall.exe ni socialwall.py.")
     return root
 
 
 WINDOWS_SCRIPT = """@echo off
 timeout /t 2 /nobreak >nul
-taskkill /IM SocialWall.exe /F >nul 2>&1
+taskkill /PID {pid} /F >nul 2>&1
 timeout /t 2 /nobreak >nul
 xcopy "{src}\\*" "{dst}\\" /E /Y /I /Q >nul
-start "" "{dst}\\SocialWall.exe"
+start "" "{launcher}"
 del "%~f0"
 """
 
 
-def apply_windows(new_root: Path, install_dir: Path) -> None:
+def apply_windows(new_root: Path, install_dir: Path, pid: int) -> None:
     script = Path(tempfile.gettempdir()) / "socialwall-update.cmd"
     script.write_text(
-        WINDOWS_SCRIPT.format(src=new_root, dst=install_dir), encoding="cp1252", errors="replace"
+        WINDOWS_SCRIPT.format(
+            pid=pid, src=new_root, dst=install_dir, launcher=_launcher(install_dir)
+        ),
+        encoding="cp1252",
+        errors="replace",
     )
     flags = 0
     if hasattr(subprocess, "DETACHED_PROCESS"):
@@ -127,9 +144,9 @@ def apply_linux(new_root: Path, install_dir: Path) -> None:
     subprocess.Popen(["/bin/sh", str(script)], start_new_session=True, close_fds=True)
 
 
-def apply(new_root: Path, install_dir: Path) -> None:
+def apply(new_root: Path, install_dir: Path, pid: int | None = None) -> None:
     if sys.platform.startswith("win"):
-        apply_windows(new_root, install_dir)
+        apply_windows(new_root, install_dir, pid or os.getpid())
     else:
         apply_linux(new_root, install_dir)
 
