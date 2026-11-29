@@ -35,11 +35,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         run: |
-          & "dist/SocialWall/SocialWall.exe" --selftest --seconds 8 --out capture-ci.png
-          "code de sortie : $LASTEXITCODE"
+          $p = Start-Process -FilePath "dist/SocialWall/SocialWall.exe" `
+               -ArgumentList "--selftest","--seconds","8","--out","capture-ci.png" `
+               -Wait -PassThru -NoNewWindow
+          "code de sortie : $($p.ExitCode)"
           if (Test-Path capture-ci.png) { "Capture OK : " + (Get-Item capture-ci.png).Length + " octets" } else { "Pas de capture a la racine" }
-          if (Test-Path "dist/SocialWall/socialwall.log") { "--- journal ---"; Get-Content "dist/SocialWall/socialwall.log" }
-          if (Test-Path "dist/SocialWall/capture-ci.png") { "Capture dans le dossier de l'exe : " + (Get-Item "dist/SocialWall/capture-ci.png").Length }
+          if (Test-Path "dist/SocialWall/socialwall.log") { "--- journal ---"; Get-Content "dist/SocialWall/socialwall.log" } else { "Pas de journal" }
 
       - name: Zipper
         run: Compress-Archive -Path dist/SocialWall -DestinationPath SocialWall-Windows.zip -Force
