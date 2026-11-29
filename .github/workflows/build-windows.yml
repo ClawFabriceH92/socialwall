@@ -1,0 +1,59 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Construire l'exécutable
+        run: pyinstaller socialwall.spec --noconfirm --clean
+
+      - name: Vérifier la présence du .exe
+        run: |
+          $exe = "dist/SocialWall/SocialWall.exe"
+          if (!(Test-Path $exe)) { throw "SocialWall.exe absent" }
+          "Taille : {0:N1} Mo" -f ((Get-Item $exe).Length / 1MB)
+          "Fichiers : " + (Get-ChildItem dist/SocialWall -Recurse -File).Count
+
+      - name: Test de démarrage (non bloquant)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          & "dist/SocialWall/SocialWall.exe" --selftest --seconds 8 --out capture-ci.png
+          if (Test-Path capture-ci.png) { "Capture produite : " + (Get-Item capture-ci.png).Length + " octets" } else { "Pas de capture" }
+
+      - name: Zipper
+        run: Compress-Archive -Path dist/SocialWall -DestinationPath SocialWall-Windows.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SocialWall-Windows
+          path: SocialWall-Windows.zip
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: SocialWall-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capture-ci
+          path: capture-ci.png
+          if-no-files-found: ignore

@@ -31,6 +31,8 @@ from PySide6.QtWebEngineCore import QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 BASE = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe, pas dans _internal
+    BASE = Path(sys.executable).resolve().parent
 CONFIG = BASE / "config.json"
 PROFILES = BASE / "profiles"
 
