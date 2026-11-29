@@ -36,7 +36,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 import updater
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 BASE = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe, pas dans _internal
@@ -44,6 +44,17 @@ if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe
 CONFIG = BASE / "config.json"
 PROFILES = BASE / "profiles"
 LOG = BASE / "socialwall.log"
+
+
+def _fatal_box(msg: str) -> None:
+    """Affiche une erreur même quand l'exe est en mode fenêtré (aucune console)."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, msg[-1500:], "SocialWall — erreur", 0x10)
+    except Exception:
+        pass
 
 
 def _log(msg: str) -> None:
@@ -80,9 +91,17 @@ DEFAULT_CONFIG = {
 
 def load_config() -> dict:
     if not CONFIG.exists():
-        CONFIG.write_text(json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False), encoding="utf-8")
+        try:
+            CONFIG.write_text(
+                json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+        except OSError:
+            pass  # dossier en lecture seule : on tourne avec les valeurs par défaut
         return json.loads(json.dumps(DEFAULT_CONFIG))
-    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     cfg.setdefault("column_width", 400)
     cfg.setdefault("zoom", 0.9)
     cfg.setdefault("services", [])
@@ -104,7 +123,11 @@ class Column(QWidget):
         self.setFixedWidth(width)
 
         profile_dir = PROFILES / self.name.lower().replace(" ", "-")
-        profile_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            profile_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # dossier en lecture seule : session volatile, l'app reste utilisable
+            profile_dir = Path(tempfile.mkdtemp(prefix="socialwall-profile-"))
 
         profile = QWebEngineProfile(self.name, self)
         profile.setPersistentStoragePath(str(profile_dir / "storage"))
@@ -446,5 +469,7 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception:
-        _log("CRASH\n" + traceback.format_exc())
+        tb = "CRASH\n" + traceback.format_exc()
+        _log(tb)
+        _fatal_box(tb)
         raise
