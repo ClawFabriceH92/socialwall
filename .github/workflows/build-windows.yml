@@ -46,7 +46,16 @@ jobs:
           if (Test-Path "dist/SocialWall/socialwall.log") { "--- journal ---"; Get-Content "dist/SocialWall/socialwall.log" } else { "Pas de journal" }
 
       - name: Zipper
-        run: Compress-Archive -Path dist/SocialWall -DestinationPath SocialWall-Windows.zip -Force
+        run: Compress-Archive -Path "dist/SocialWall/*" -DestinationPath SocialWall-Windows.zip -Force
+
+      - name: Vérifier la racine du zip
+        run: |
+          $z = [System.IO.Compression.ZipFile]::OpenRead("$PWD/SocialWall-Windows.zip")
+          $names = $z.Entries | ForEach-Object { $_.FullName }
+          $z.Dispose()
+          if ($names -notcontains "SocialWall.exe") { throw "SocialWall.exe n'est pas a la racine du zip" }
+          if (-not ($names | Where-Object { $_ -like "_internal/*" })) { throw "_internal absent du zip" }
+          "Racine du zip OK : SocialWall.exe + _internal/"
 
       - uses: actions/upload-artifact@v4
         with:

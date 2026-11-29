@@ -45,6 +45,20 @@ signé. « Informations complémentaires » puis « Exécuter quand même ».
 Reconstruire : pousser un tag `v1.0.0` sur GitHub, le workflow `build-windows.yml` produit l'exe et
 l'attache à la release.
 
+## Mise à jour automatique
+
+Au démarrage, l'application interroge la dernière release GitHub. Si une version plus récente existe,
+un bandeau apparaît en haut : « Version vX.Y.Z disponible » avec le bouton **Mettre à jour**.
+
+Le téléchargement se fait dans un dossier temporaire, puis le bouton devient **Redémarrer** :
+l'application se ferme, un script détaché remplace les fichiers, et l'application se relance.
+`config.json` et `profiles/` sont conservés, aucune reconnexion à refaire.
+
+Vérification manuelle à tout moment : bouton **Mises à jour (vX.Y.Z)** dans la barre d'outils.
+
+Hors Windows, la mise à jour automatique n'installe rien : elle signale la nouvelle version et laisse
+faire un `git pull` dans le dépôt.
+
 ## Raccourcis
 
 - `Ctrl+R` : recharger toutes les colonnes
@@ -60,12 +74,14 @@ Tout est dans `config.json` :
   "column_width": 400,
   "zoom": 0.9,
   "services": [
-    {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": true}
+    {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": true},
+    {"name": "Slack", "url": "https://app.slack.com/client", "ua": "desktop", "on": true}
   ]
 }
 ```
 
-- `ua` : `"mobile"` ou `"desktop"`. WhatsApp Web refuse la vue mobile, il lui faut `"desktop"`.
+- `ua` : `"mobile"` ou `"desktop"`. WhatsApp Web et Slack refusent ou cassent en vue mobile, ils
+  utilisent `"desktop"`.
 - `on` : `false` pour masquer une colonne sans la supprimer.
 - `column_width` : largeur d'une colonne en pixels. 400 tient trois colonnes sur un écran 1440.
 

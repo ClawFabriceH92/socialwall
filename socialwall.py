@@ -11,16 +11,19 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
+import threading
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -30,6 +33,10 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtWebEngineCore import QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
+
+import updater
+
+VERSION = "1.1.0"
 
 BASE = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe, pas dans _internal
@@ -63,7 +70,8 @@ DEFAULT_CONFIG = {
         {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": True},
         {"name": "Instagram", "url": "https://www.instagram.com/direct/inbox/", "ua": "mobile", "on": True},
         {"name": "X", "url": "https://x.com/messages", "ua": "mobile", "on": True},
-        {"name": "Facebook", "url": "https://www.facebook.com/messages/", "ua": "mobile", "on": False},
+        {"name": "Facebook", "url": "https://www.facebook.com/messages/", "ua": "mobile", "on": True},
+        {"name": "Slack", "url": "https://app.slack.com/client", "ua": "desktop", "on": True},
         {"name": "WhatsApp", "url": "https://web.whatsapp.com/", "ua": "desktop", "on": False},
         {"name": "Gmail", "url": "https://mail.google.com/", "ua": "mobile", "on": False},
     ],
@@ -73,11 +81,16 @@ DEFAULT_CONFIG = {
 def load_config() -> dict:
     if not CONFIG.exists():
         CONFIG.write_text(json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False), encoding="utf-8")
-        return dict(DEFAULT_CONFIG)
+        return json.loads(json.dumps(DEFAULT_CONFIG))
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     cfg.setdefault("column_width", 400)
     cfg.setdefault("zoom", 0.9)
     cfg.setdefault("services", [])
+    # Ajoute les réseaux apparus dans une nouvelle version, sans toucher aux préférences existantes.
+    known = {s.get("name") for s in cfg["services"]}
+    for svc in DEFAULT_CONFIG["services"]:
+        if svc["name"] not in known:
+            cfg["services"].append(dict(svc))
     return cfg
 
 
@@ -147,6 +160,48 @@ class Column(QWidget):
         )
 
 
+class UpdateChecker(QObject):
+    """Vérifie la dernière release GitHub hors du thread de l'interface."""
+
+    available = Signal(str, str)  # tag, url de téléchargement
+    up_to_date = Signal()
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            rel = updater.latest_release()
+            tag = rel.get("tag_name") or ""
+            url = updater.asset_url(rel)
+            if tag and url and updater.is_newer(VERSION, tag):
+                self.available.emit(tag, url)
+            else:
+                self.up_to_date.emit()
+        except Exception as exc:  # réseau coupé, API limitée...
+            self.failed.emit(str(exc))
+
+
+class UpdateDownloader(QObject):
+    """Télécharge et prépare la nouvelle version."""
+
+    progress = Signal(int, int)
+    ready = Signal(str)  # dossier contenant le nouvel exe
+    failed = Signal(str)
+
+    def __init__(self, url: str):
+        super().__init__()
+        self.url = url
+
+    def run(self) -> None:
+        try:
+            tmp = Path(tempfile.mkdtemp(prefix="socialwall-dl-"))
+            archive = tmp / "update.zip"
+            updater.download(self.url, archive, lambda d, t: self.progress.emit(d, t))
+            root = updater.stage(archive)
+            self.ready.emit(str(root))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class Wall(QMainWindow):
     def __init__(self, cfg: dict):
         super().__init__()
@@ -157,6 +212,7 @@ class Wall(QMainWindow):
         self.resize(QSize(int(size[0]), int(size[1])))
         self.setStyleSheet(
             "QMainWindow{background:#0b1220;} QWidget#colhead{background:#111c2e;}"
+            "QWidget#banner{background:#132a44;border-bottom:1px solid rgba(6,182,212,.35);}"
             "QToolBar{background:#0f172a;border:0;padding:4px;spacing:6px;}"
             "QToolBar QLabel{color:#94a3b8;font-size:12px;} QPushButton{color:#cbd5e1;}"
         )
@@ -169,6 +225,10 @@ class Wall(QMainWindow):
         reload_all.setShortcut(QKeySequence("Ctrl+R"))
         reload_all.triggered.connect(self.reload_all)
         bar.addAction(reload_all)
+
+        self.update_action = QAction(f"Mises à jour (v{VERSION})", self)
+        self.update_action.triggered.connect(lambda: self.check_updates(silent=False))
+        bar.addAction(self.update_action)
 
         plus = QAction("Zoom +", self)
         plus.setShortcut(QKeySequence("Ctrl++"))
@@ -192,13 +252,119 @@ class Wall(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setWidget(host)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setCentralWidget(scroll)
+
+        # Bandeau de mise à jour, masqué tant qu'aucune version n'est disponible
+        self.banner = QWidget(self)
+        self.banner.setObjectName("banner")
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(14, 8, 10, 8)
+        self.banner_label = QLabel("", self.banner)
+        self.banner_label.setStyleSheet("color:#e2e8f0;font-size:13px;font-weight:600;")
+        self.banner_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.banner_btn = QPushButton("Mettre à jour", self.banner)
+        self.banner_btn.clicked.connect(self.start_update)
+        self.banner_later = QPushButton("Plus tard", self.banner)
+        self.banner_later.clicked.connect(lambda: self.banner.setVisible(False))
+        bl.addWidget(self.banner_label)
+        bl.addWidget(self.banner_btn)
+        bl.addWidget(self.banner_later)
+        self.banner.setVisible(False)
+
+        container = QWidget(self)
+        cl = QVBoxLayout(container)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        cl.addWidget(self.banner)
+        cl.addWidget(scroll, 1)
+        self.setCentralWidget(container)
 
         for svc in cfg["services"]:
             if svc.get("on"):
                 self.add_column(svc)
 
-        self.hint.setText(f"{len(self.columns)} colonnes · Ctrl+R pour recharger")
+        self.hint.setText(f"{len(self.columns)} colonnes · v{VERSION} · Ctrl+R pour recharger")
+        self._new_root: str | None = None
+        self._pending_version: str = ""
+        QTimer.singleShot(4000, lambda: self.check_updates(silent=True))
+
+    # ---------------------------------------------------------------- mises à jour
+
+    def check_updates(self, silent: bool = True) -> None:
+        self._checker = UpdateChecker()
+        self._checker.available.connect(self._on_update_available)
+        self._checker.up_to_date.connect(
+            lambda: None if silent else QMessageBox.information(
+                self, "Mises à jour", f"Vous êtes à jour (v{VERSION})."
+            )
+        )
+        self._checker.failed.connect(
+            lambda m: None if silent else QMessageBox.warning(
+                self, "Mises à jour", f"Vérification impossible :\n{m}"
+            )
+        )
+        threading.Thread(target=self._checker.run, daemon=True).start()
+
+    def _on_update_available(self, tag: str, url: str) -> None:
+        self._pending_version = tag
+        self._update_url = url
+        self.banner_label.setText(f"Version {tag} disponible (vous avez la v{VERSION}).")
+        self.banner_btn.setEnabled(True)
+        self.banner_btn.setText("Mettre à jour")
+        self.banner.setVisible(True)
+
+    def start_update(self) -> None:
+        url = getattr(self, "_update_url", "")
+        if not url:
+            return
+        self.banner_btn.setEnabled(False)
+        self.banner_btn.setText("Téléchargement…")
+        self._downloader = UpdateDownloader(url)
+        self._downloader.progress.connect(self._on_update_progress)
+        self._downloader.ready.connect(self._on_update_ready)
+        self._downloader.failed.connect(self._on_update_failed)
+        threading.Thread(target=self._downloader.run, daemon=True).start()
+
+    def _on_update_progress(self, done: int, total: int) -> None:
+        if total:
+            self.banner_btn.setText(f"Téléchargement… {int(done * 100 / total)} %")
+        else:
+            self.banner_btn.setText(f"Téléchargement… {done // (1024 * 1024)} Mo")
+
+    def _on_update_failed(self, msg: str) -> None:
+        self.banner_btn.setEnabled(True)
+        self.banner_btn.setText("Réessayer")
+        QMessageBox.warning(self, "Mise à jour", f"Échec du téléchargement :\n{msg}")
+
+    def _on_update_ready(self, new_root: str) -> None:
+        self._new_root = new_root
+        self.banner_btn.setText("Redémarrer")
+        self.banner_btn.setEnabled(True)
+        try:
+            self.banner_btn.clicked.disconnect()
+        except RuntimeError:
+            pass
+        self.banner_btn.clicked.connect(self.restart_with_update)
+        self.banner_label.setText(
+            f"Version {self._pending_version} prête. Redémarrage nécessaire pour l'installer."
+        )
+        self.save_config()
+        QMessageBox.information(
+            self,
+            "Mise à jour",
+            "Téléchargement terminé.\n\n"
+            "Cliquez sur « Redémarrer » : l'application va se fermer, remplacer ses fichiers "
+            "puis se relancer. Vos colonnes, vos sessions et config.json sont conservés.",
+        )
+
+    def restart_with_update(self) -> None:
+        if not self._new_root:
+            return
+        try:
+            updater.apply(Path(self._new_root), BASE)
+        except Exception as exc:
+            QMessageBox.critical(self, "Mise à jour", f"Installation impossible :\n{exc}")
+            return
+        QApplication.quit()
 
     def add_column(self, service: dict):
         col = Column(service, self.cfg["column_width"], self.cfg["zoom"], self)

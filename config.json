@@ -24,7 +24,13 @@
       "name": "Facebook",
       "url": "https://www.facebook.com/messages/",
       "ua": "mobile",
-      "on": false
+      "on": true
+    },
+    {
+      "name": "Slack",
+      "url": "https://app.slack.com/client",
+      "ua": "desktop",
+      "on": true
     },
     {
       "name": "WhatsApp",

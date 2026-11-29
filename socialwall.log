@@ -1,0 +1,5 @@
+selftest: demarrage
+selftest: QApplication cree
+selftest: fenetre affichee
+selftest: capture capture-v1.1.png -> True
+selftest: fin
