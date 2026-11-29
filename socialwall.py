@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
@@ -35,6 +36,16 @@ if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe
     BASE = Path(sys.executable).resolve().parent
 CONFIG = BASE / "config.json"
 PROFILES = BASE / "profiles"
+LOG = BASE / "socialwall.log"
+
+
+def _log(msg: str) -> None:
+    """Journal minimal, utile quand l'exe Windows n'a pas de console."""
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(msg + "\n")
+    except OSError:
+        pass
 
 UA_MOBILE = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -223,11 +234,24 @@ class Wall(QMainWindow):
 
 
 def selftest(seconds: int, out: Path) -> int:
+    _log("selftest: demarrage")
     app = QApplication(sys.argv)
+    _log("selftest: QApplication cree")
     win = Wall(load_config())
     win.show()
-    QTimer.singleShot(seconds * 1000, lambda: (win.grab().save(str(out)), app.quit()))
+    _log("selftest: fenetre affichee")
+
+    def fin():
+        try:
+            ok = win.grab().save(str(out))
+            _log(f"selftest: capture {out} -> {ok}")
+        except Exception:
+            _log("selftest: capture echouee\n" + traceback.format_exc())
+        app.quit()
+
+    QTimer.singleShot(seconds * 1000, fin)
     app.exec()
+    _log("selftest: fin")
     return 0 if out.exists() else 1
 
 
@@ -242,11 +266,19 @@ def main() -> int:
             out = Path(args[args.index("--out") + 1])
         return selftest(seconds, out)
 
+    _log("demarrage")
     app = QApplication(sys.argv)
     win = Wall(load_config())
     win.show()
+    _log("fenetre affichee")
     return app.exec()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        _log("CRASH\n" + traceback.format_exc())
+        raise

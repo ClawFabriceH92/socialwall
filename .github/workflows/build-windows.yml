@@ -31,12 +31,15 @@ jobs:
           "Taille : {0:N1} Mo" -f ((Get-Item $exe).Length / 1MB)
           "Fichiers : " + (Get-ChildItem dist/SocialWall -Recurse -File).Count
 
-      - name: Test de démarrage (non bloquant)
+      - name: Test de démarrage
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 4
         run: |
           & "dist/SocialWall/SocialWall.exe" --selftest --seconds 8 --out capture-ci.png
-          if (Test-Path capture-ci.png) { "Capture produite : " + (Get-Item capture-ci.png).Length + " octets" } else { "Pas de capture" }
+          "code de sortie : $LASTEXITCODE"
+          if (Test-Path capture-ci.png) { "Capture OK : " + (Get-Item capture-ci.png).Length + " octets" } else { "Pas de capture a la racine" }
+          if (Test-Path "dist/SocialWall/socialwall.log") { "--- journal ---"; Get-Content "dist/SocialWall/socialwall.log" }
+          if (Test-Path "dist/SocialWall/capture-ci.png") { "Capture dans le dossier de l'exe : " + (Get-Item "dist/SocialWall/capture-ci.png").Length }
 
       - name: Zipper
         run: Compress-Archive -Path dist/SocialWall -DestinationPath SocialWall-Windows.zip -Force
