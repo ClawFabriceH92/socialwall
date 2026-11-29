@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -37,7 +38,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 import updater
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 
 BASE = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):  # exécutable PyInstaller : à côté du .exe, pas dans _internal
@@ -267,6 +268,22 @@ class Wall(QMainWindow):
         self.hint = QLabel("", self)
         bar.addWidget(self.hint)
 
+        bar.addSeparator()
+        bar.addWidget(QLabel("Largeur", self))
+        self.width_spin = QSpinBox(self)
+        self.width_spin.setRange(220, 900)
+        self.width_spin.setSingleStep(20)
+        self.width_spin.setValue(int(cfg.get("column_width", 400)))
+        self.width_spin.setFixedWidth(90)
+        self.width_spin.setToolTip("Largeur d'une colonne, en pixels")
+        self.width_spin.valueChanged.connect(self.set_column_width)
+        bar.addWidget(self.width_spin)
+
+        fit = QAction("Ajuster à la fenêtre", self)
+        fit.setShortcut(QKeySequence("Ctrl+0"))
+        fit.triggered.connect(self.fit_columns)
+        bar.addAction(fit)
+
         host = QWidget(self)
         self.row = QHBoxLayout(host)
         self.row.setContentsMargins(6, 6, 6, 6)
@@ -276,6 +293,7 @@ class Wall(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setWidget(host)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll = scroll
 
         # Bandeau de mise à jour, masqué tant qu'aucune version n'est disponible
         self.banner = QWidget(self)
@@ -405,6 +423,26 @@ class Wall(QMainWindow):
             c.view.setZoomFactor(self.cfg["zoom"])
         self.hint.setText(f"zoom {int(self.cfg['zoom'] * 100)} %")
         self.save_config()
+
+    def set_column_width(self, value: int) -> None:
+        value = int(value)
+        self.cfg["column_width"] = value
+        for c in self.columns:
+            c.setFixedWidth(value)
+        self.save_config()
+
+    def fit_columns(self) -> None:
+        """Calcule la largeur pour que toutes les colonnes tiennent dans la fenêtre."""
+        if not self.columns:
+            return
+        n = len(self.columns)
+        avail = self.scroll.viewport().width() - 12 - 6 * (n - 1)
+        w = max(220, min(900, avail // n))
+        self.width_spin.blockSignals(True)
+        self.width_spin.setValue(w)
+        self.width_spin.blockSignals(False)
+        self.set_column_width(w)
+        self.hint.setText(f"{n} colonnes · {w} px · v{VERSION}")
 
     def save_config(self):
         try:
