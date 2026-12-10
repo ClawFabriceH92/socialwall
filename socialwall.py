@@ -372,6 +372,8 @@ class UpdateDownloader(QObject):
             expected = updater.fetch_sha256(self.sums_url, self.asset_name)
             updater.download(self.url, archive, lambda d, t: self.progress.emit(d, t))
             root = updater.stage(archive, expected)
+            # L'archive téléchargée n'est plus utile une fois extraite et vérifiée.
+            updater.cleanup([tmp])
             self.ready.emit(str(root))
         except Exception as exc:
             if tmp is not None:
@@ -510,16 +512,19 @@ class Wall(QMainWindow):
             lambda tag, reason: self._on_update_unavailable(tag, reason, silent)
         )
         self._checker.failed.connect(
-            lambda m: None
-            if silent
-            else _message(
+            lambda m: self._on_update_failed_check(m, silent)
+        )
+        threading.Thread(target=self._checker.run, daemon=True).start()
+
+    def _on_update_failed_check(self, msg: str, silent: bool) -> None:
+        _log(f"maj: verification impossible ({msg})")
+        if not silent:
+            _message(
                 self,
                 QMessageBox.Icon.Warning,
                 "Mises à jour",
-                f"Vérification impossible :\n{m}",
+                f"Vérification impossible :\n{msg}",
             )
-        )
-        threading.Thread(target=self._checker.run, daemon=True).start()
 
     def _on_update_available(self, tag: str, asset_name: str, url: str, sums_url: str) -> None:
         self._pending_version = _clean_tag(tag)
