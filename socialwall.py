@@ -310,42 +310,72 @@ class Column(QWidget):
 class UpdateChecker(QObject):
     """Vérifie la dernière release GitHub hors du thread de l'interface."""
 
-    available = Signal(str, str)  # tag, url de téléchargement
+    available = Signal(str, str, str, str)  # tag, nom de l'archive, url, url des sommes
     up_to_date = Signal()
+    unavailable = Signal(str, str)  # tag, raison
     failed = Signal(str)
 
     def run(self) -> None:
         try:
             rel = updater.latest_release()
-            tag = rel.get("tag_name") or ""
-            url = updater.pick_asset_url(rel, BASE)
-            if tag and url and updater.is_newer(VERSION, tag):
-                self.available.emit(tag, url)
-            else:
+            tag = _clean_tag(str(rel.get("tag_name") or ""))
+            if not tag:
+                self.failed.emit("Réponse GitHub sans tag de version.")
+                return
+            if not updater.is_newer(VERSION, tag):
                 self.up_to_date.emit()
+                return
+            asset = updater.pick_asset(rel, BASE)
+            if asset is None:
+                if not updater.self_update_supported():
+                    reason = (
+                        "Mise à jour automatique disponible sous Windows uniquement : "
+                        "mettre à jour le dépôt puis relancer run.sh."
+                    )
+                else:
+                    reason = f"Aucune archive installable dans la release {tag}."
+                _log(f"maj: {tag} disponible mais rien à installer ({reason})")
+                self.unavailable.emit(tag, reason)
+                return
+            name, url = asset
+            sums_url = updater.asset_url(rel, updater.SUMS_NAME)
+            if not sums_url:
+                # Sans empreinte publiée, on refuse : installer un asset non vérifié
+                # revient à exécuter ce que le réseau a bien voulu servir.
+                reason = f"{updater.SUMS_NAME} absent de la release {tag} : mise à jour refusée."
+                _log(f"maj: {tag} disponible mais {reason}")
+                self.unavailable.emit(tag, reason)
+                return
+            self.available.emit(tag, name, url, sums_url)
         except Exception as exc:  # réseau coupé, API limitée...
             self.failed.emit(str(exc))
 
 
 class UpdateDownloader(QObject):
-    """Télécharge et prépare la nouvelle version."""
+    """Télécharge, vérifie et prépare la nouvelle version."""
 
     progress = Signal(int, int)
     ready = Signal(str)  # dossier contenant le nouvel exe
     failed = Signal(str)
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, sums_url: str, asset_name: str):
         super().__init__()
         self.url = url
+        self.sums_url = sums_url
+        self.asset_name = Path(asset_name).name  # jamais de chemin dans un nom distant
 
     def run(self) -> None:
+        tmp: Path | None = None
         try:
             tmp = Path(tempfile.mkdtemp(prefix="socialwall-dl-"))
-            archive = tmp / "update.zip"
+            archive = tmp / self.asset_name
+            expected = updater.fetch_sha256(self.sums_url, self.asset_name)
             updater.download(self.url, archive, lambda d, t: self.progress.emit(d, t))
-            root = updater.stage(archive)
+            root = updater.stage(archive, expected)
             self.ready.emit(str(root))
         except Exception as exc:
+            if tmp is not None:
+                updater.cleanup([tmp])
             self.failed.emit(str(exc))
 
 
@@ -447,10 +477,19 @@ class Wall(QMainWindow):
             if svc.get("on"):
                 self.add_column(svc)
 
-        self.hint.setText(f"{len(self.columns)} colonnes · v{VERSION} · Ctrl+R pour recharger")
+        self.hint.setText("")
         self._new_root: str | None = None
         self._pending_version: str = ""
+        self._config_warning = False
+        self._refresh_hint()
         QTimer.singleShot(4000, lambda: self.check_updates(silent=True))
+
+    def _refresh_hint(self) -> None:
+        """Une seule étiquette, toujours composée des mêmes informations."""
+        self.hint.setText(
+            f"{len(self.columns)} colonnes · {self.cfg['column_width']} px · "
+            f"zoom {int(self.cfg['zoom'] * 100)} % · v{VERSION} · Ctrl+R pour recharger"
+        )
 
     # ---------------------------------------------------------------- mises à jour
 
@@ -458,32 +497,74 @@ class Wall(QMainWindow):
         self._checker = UpdateChecker()
         self._checker.available.connect(self._on_update_available)
         self._checker.up_to_date.connect(
-            lambda: None if silent else QMessageBox.information(
-                self, "Mises à jour", f"Vous êtes à jour (v{VERSION})."
+            lambda: None
+            if silent
+            else _message(
+                self,
+                QMessageBox.Icon.Information,
+                "Mises à jour",
+                f"Vous êtes à jour (v{VERSION}).",
             )
         )
+        self._checker.unavailable.connect(
+            lambda tag, reason: self._on_update_unavailable(tag, reason, silent)
+        )
         self._checker.failed.connect(
-            lambda m: None if silent else QMessageBox.warning(
-                self, "Mises à jour", f"Vérification impossible :\n{m}"
+            lambda m: None
+            if silent
+            else _message(
+                self,
+                QMessageBox.Icon.Warning,
+                "Mises à jour",
+                f"Vérification impossible :\n{m}",
             )
         )
         threading.Thread(target=self._checker.run, daemon=True).start()
 
-    def _on_update_available(self, tag: str, url: str) -> None:
-        self._pending_version = tag
+    def _on_update_available(self, tag: str, asset_name: str, url: str, sums_url: str) -> None:
+        self._pending_version = _clean_tag(tag)
         self._update_url = url
-        self.banner_label.setText(f"Version {tag} disponible (vous avez la v{VERSION}).")
+        self._update_sums_url = sums_url
+        self._update_asset_name = asset_name
+        self.banner_label.setText(
+            f"Version {self._pending_version} disponible (vous avez la v{VERSION})."
+        )
         self.banner_btn.setEnabled(True)
         self.banner_btn.setText("Mettre à jour")
+        try:
+            self.banner_btn.clicked.disconnect()
+        except RuntimeError:
+            pass
+        self.banner_btn.clicked.connect(self.start_update)
         self.banner.setVisible(True)
+
+    def _on_update_unavailable(self, tag: str, reason: str, silent: bool) -> None:
+        """Une version existe mais rien d'installable : on le dit, on ne ment pas."""
+        tag = _clean_tag(tag)
+        self._pending_version = tag
+        self.banner_label.setText(f"Version {tag} disponible. {reason}")
+        self.banner_btn.setText("Voir la release")
+        self.banner_btn.setEnabled(True)
+        try:
+            self.banner_btn.clicked.disconnect()
+        except RuntimeError:
+            pass
+        self.banner_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(updater.RELEASES_PAGE))
+        )
+        self.banner.setVisible(True)
+        if not silent:
+            _message(self, QMessageBox.Icon.Information, "Mises à jour", f"Version {tag} : {reason}")
 
     def start_update(self) -> None:
         url = getattr(self, "_update_url", "")
-        if not url:
+        sums_url = getattr(self, "_update_sums_url", "")
+        asset_name = getattr(self, "_update_asset_name", "")
+        if not url or not sums_url or not asset_name:
             return
         self.banner_btn.setEnabled(False)
         self.banner_btn.setText("Téléchargement…")
-        self._downloader = UpdateDownloader(url)
+        self._downloader = UpdateDownloader(url, sums_url, asset_name)
         self._downloader.progress.connect(self._on_update_progress)
         self._downloader.ready.connect(self._on_update_ready)
         self._downloader.failed.connect(self._on_update_failed)
@@ -498,7 +579,8 @@ class Wall(QMainWindow):
     def _on_update_failed(self, msg: str) -> None:
         self.banner_btn.setEnabled(True)
         self.banner_btn.setText("Réessayer")
-        QMessageBox.warning(self, "Mise à jour", f"Échec du téléchargement :\n{msg}")
+        _log(f"maj: echec du telechargement ({msg})")
+        _message(self, QMessageBox.Icon.Warning, "Mise à jour", f"Échec du téléchargement :\n{msg}")
 
     def _on_update_ready(self, new_root: str) -> None:
         self._new_root = new_root
@@ -513,10 +595,11 @@ class Wall(QMainWindow):
             f"Version {self._pending_version} prête. Redémarrage nécessaire pour l'installer."
         )
         self.save_config()
-        QMessageBox.information(
+        _message(
             self,
+            QMessageBox.Icon.Information,
             "Mise à jour",
-            "Téléchargement terminé.\n\n"
+            "Téléchargement terminé et archive vérifiée (SHA256).\n\n"
             "Cliquez sur « Redémarrer » : l'application va se fermer, remplacer ses fichiers "
             "puis se relancer. Vos colonnes, vos sessions et config.json sont conservés.",
         )
@@ -524,15 +607,34 @@ class Wall(QMainWindow):
     def restart_with_update(self) -> None:
         if not self._new_root:
             return
+        if not updater.self_update_supported():
+            # Ceinture et bretelles : sur Linux, apply() écraserait l'installation
+            # Python avec un build Windows (constat de la revue v1.1.3).
+            _message(
+                self,
+                QMessageBox.Icon.Information,
+                "Mise à jour",
+                "La mise à jour automatique n'est disponible que sous Windows.\n"
+                "Ici, mettez à jour le dépôt puis relancez run.sh.",
+            )
+            return
         try:
             updater.apply(Path(self._new_root), BASE, os.getpid())
         except Exception as exc:
-            QMessageBox.critical(self, "Mise à jour", f"Installation impossible :\n{exc}")
+            _log(f"maj: installation impossible ({exc})")
+            _message(self, QMessageBox.Icon.Critical, "Mise à jour", f"Installation impossible :\n{exc}")
+            self.banner_btn.setText("Réessayer")
+            try:
+                self.banner_btn.clicked.disconnect()
+            except RuntimeError:
+                pass
+            self.banner_btn.clicked.connect(self.start_update)
             return
         QApplication.quit()
 
     def add_column(self, service: dict):
-        col = Column(service, self.cfg["column_width"], self.cfg["zoom"], self)
+        width = max(COLUMN_WIDTH_MIN, min(COLUMN_WIDTH_MAX, int(self.cfg["column_width"])))
+        col = Column(service, width, self.cfg["zoom"], self)
         self.columns.append(col)
         self.row.addWidget(col)
         index = len(self.columns) - 1
