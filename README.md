@@ -27,11 +27,12 @@ sudo apt install libxcb-cursor0 libasound2t64   # libasound2 sur Debian 12 et av
 ```
 
 Premier lancement : les colonnes affichent les pages de connexion. Connecte-toi dans chacune.
-Les cookies sont enregistrés dans `profiles/<réseau>/` et survivent à la fermeture.
+Les cookies sont enregistrés dans `profiles/<réseau>/` (répertoire en 0700, à exclure des
+sauvegardes et des synchronisations cloud) et survivent à la fermeture.
 
 ## Version Windows (.exe)
 
-Téléchargement : https://github.com/ClawFabriceH92/socialwall/releases/tag/v1.0.0
+Téléchargement : https://github.com/ClawFabriceH92/socialwall/releases/latest
 
 Dézipper `SocialWall-Windows.zip`, puis lancer `SocialWall.exe`. L'exécutable est accompagné d'un
 dossier `_internal` : il doit rester à côté, c'est le moteur Chromium et Qt. C'est une contrainte de
@@ -42,22 +43,27 @@ signé. « Informations complémentaires » puis « Exécuter quand même ».
 
 `config.json` et le dossier `profiles/` (sessions) sont créés à côté du `.exe`.
 
-Reconstruire : pousser un tag `v1.0.0` sur GitHub, le workflow `build-windows.yml` produit l'exe et
-l'attache à la release.
+Reconstruire : pousser un tag `vX.Y.Z` identique à `VERSION` dans `socialwall.py` (le workflow
+échoue si les deux diffèrent), `build-windows.yml` produit l'exe, vérifie son SHA256 et l'attache
+à la release.
 
 ## Mise à jour automatique
 
 Au démarrage, l'application interroge la dernière release GitHub. Si une version plus récente existe,
 un bandeau apparaît en haut : « Version vX.Y.Z disponible » avec le bouton **Mettre à jour**.
 
-Le téléchargement se fait dans un dossier temporaire, puis le bouton devient **Redémarrer** :
+Le téléchargement se fait dans un dossier temporaire et l'archive est vérifiée contre le
+`SHA256SUMS.txt` publié avec la release ; si l'empreinte manque ou ne correspond pas, rien n'est
+installé. Puis le bouton devient **Redémarrer** :
 l'application se ferme, un script détaché remplace les fichiers, et l'application se relance.
 `config.json` et `profiles/` sont conservés, aucune reconnexion à refaire.
 
 Vérification manuelle à tout moment : bouton **Mises à jour (vX.Y.Z)** dans la barre d'outils.
 
 Hors Windows, la mise à jour automatique n'installe rien : elle signale la nouvelle version et laisse
-faire un `git pull` dans le dépôt.
+faire un `git pull` dans le dépôt. Par ailleurs `run.sh` refuse de démarrer en root, car Chromium
+devrait alors tourner sans sandbox sur des pages distantes ; seul `--selftest` (CI sans écran)
+accepte ce mode.
 
 ## Raccourcis
 
@@ -67,7 +73,7 @@ faire un `git pull` dans le dépôt.
 
 ## Configurer les colonnes
 
-Tout est dans `config.json` :
+Tout est dans `config.json` (créé au premier lancement à partir de `config.example.json`) :
 
 ```json
 {
@@ -84,6 +90,10 @@ Tout est dans `config.json` :
   utilisent `"desktop"`.
 - `on` : `false` pour masquer une colonne sans la supprimer.
 - `column_width` : largeur d'une colonne en pixels. 400 tient trois colonnes sur un écran 1440.
+- `allowed_hosts` (optionnel) : domaines supplémentaires vers lesquels la colonne peut naviguer.
+  Par défaut la colonne n'accepte que le domaine de `url` ; les autres navigations partent vers le
+  navigateur système. Les services connus (Gmail, Slack, X…) héritent des domaines d'authentification
+  nécessaires à leur connexion.
 
 ## Ajouter un réseau
 

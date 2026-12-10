@@ -15,6 +15,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Vérifier que le tag correspond à VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' socialwall.py)
+          tag="${GITHUB_REF_NAME#v}"
+          echo "tag=$tag version=$version"
+          if [ -z "$version" ] || [ "$version" != "$tag" ]; then
+            echo "::error::Le tag $tag ne correspond pas à VERSION=$version de socialwall.py"
+            exit 1
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
