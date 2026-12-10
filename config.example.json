@@ -2,6 +2,10 @@
   "column_width": 400,
   "zoom": 0.9,
   "load_delay_ms": 900,
+  "window": [
+    1400,
+    980
+  ],
   "services": [
     {
       "name": "LinkedIn",
@@ -45,9 +49,5 @@
       "ua": "mobile",
       "on": false
     }
-  ],
-  "window": [
-    1400,
-    980
   ]
 }

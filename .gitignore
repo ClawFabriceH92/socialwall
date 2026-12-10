@@ -1,5 +1,8 @@
 # sessions navigateur : jamais dans git
 profiles/
+# état local réécrit à chaque lancement (config.example.json est la référence)
+config.json
+socialwall.log
 capture-*.png
 __pycache__/
 *.pyc
