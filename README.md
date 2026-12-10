@@ -27,7 +27,8 @@ sudo apt install libxcb-cursor0 libasound2t64   # libasound2 sur Debian 12 et av
 ```
 
 Premier lancement : les colonnes affichent les pages de connexion. Connecte-toi dans chacune.
-Les cookies sont enregistrés dans `profiles/<réseau>/` et survivent à la fermeture.
+Les cookies sont enregistrés dans `profiles/<réseau>/` (répertoire en 0700, à exclure des
+sauvegardes et des synchronisations cloud) et survivent à la fermeture.
 
 ## Version Windows (.exe)
 
@@ -89,6 +90,10 @@ Tout est dans `config.json` (créé au premier lancement à partir de `config.ex
   utilisent `"desktop"`.
 - `on` : `false` pour masquer une colonne sans la supprimer.
 - `column_width` : largeur d'une colonne en pixels. 400 tient trois colonnes sur un écran 1440.
+- `allowed_hosts` (optionnel) : domaines supplémentaires vers lesquels la colonne peut naviguer.
+  Par défaut la colonne n'accepte que le domaine de `url` ; les autres navigations partent vers le
+  navigateur système. Les services connus (Gmail, Slack, X…) héritent des domaines d'authentification
+  nécessaires à leur connexion.
 
 ## Ajouter un réseau
 

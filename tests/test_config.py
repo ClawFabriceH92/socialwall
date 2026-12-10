@@ -90,6 +90,22 @@ class ConfigValidation(unittest.TestCase):
         self.assertIn("LinkedIn", par_nom)
         self.assertFalse(par_nom["LinkedIn"]["on"])
 
+    def test_service_connu_herite_des_domaines_par_defaut(self):
+        cfg = normalize(
+            {"services": [{"name": "Gmail", "url": "https://mail.google.com/", "on": True}]}
+        )
+        gmail = next(s for s in cfg["services"] if s["name"] == "Gmail")
+        self.assertIn("google.com", gmail["allowed_hosts"])
+
+    def test_exemple_synchronise_avec_les_defauts(self):
+        """config.example.json doit rester le reflet exact de DEFAULT_CONFIG."""
+        exemple = json.loads(
+            (Path(__file__).resolve().parent.parent / "config.example.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(exemple, config.DEFAULT_CONFIG)
+
     def test_fichier_illisible_retombe_sur_les_defauts(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"

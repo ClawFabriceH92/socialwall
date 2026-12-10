@@ -17,13 +17,19 @@
       "name": "Instagram",
       "url": "https://www.instagram.com/direct/inbox/",
       "ua": "mobile",
-      "on": true
+      "on": true,
+      "allowed_hosts": [
+        "facebook.com"
+      ]
     },
     {
       "name": "X",
       "url": "https://x.com/messages",
       "ua": "mobile",
-      "on": true
+      "on": true,
+      "allowed_hosts": [
+        "twitter.com"
+      ]
     },
     {
       "name": "Facebook",
@@ -35,19 +41,28 @@
       "name": "Slack",
       "url": "https://app.slack.com/client",
       "ua": "desktop",
-      "on": true
+      "on": true,
+      "allowed_hosts": [
+        "slack.com"
+      ]
     },
     {
       "name": "WhatsApp",
       "url": "https://web.whatsapp.com/",
       "ua": "desktop",
-      "on": false
+      "on": false,
+      "allowed_hosts": [
+        "whatsapp.com"
+      ]
     },
     {
       "name": "Gmail",
       "url": "https://mail.google.com/",
       "ua": "mobile",
-      "on": false
+      "on": false,
+      "allowed_hosts": [
+        "google.com"
+      ]
     }
   ]
 }

@@ -30,12 +30,17 @@ DEFAULT_CONFIG = {
     "window": [1400, 980],
     "services": [
         {"name": "LinkedIn", "url": "https://www.linkedin.com/messaging/", "ua": "mobile", "on": True},
-        {"name": "Instagram", "url": "https://www.instagram.com/direct/inbox/", "ua": "mobile", "on": True},
-        {"name": "X", "url": "https://x.com/messages", "ua": "mobile", "on": True},
+        {"name": "Instagram", "url": "https://www.instagram.com/direct/inbox/", "ua": "mobile", "on": True,
+         "allowed_hosts": ["facebook.com"]},
+        {"name": "X", "url": "https://x.com/messages", "ua": "mobile", "on": True,
+         "allowed_hosts": ["twitter.com"]},
         {"name": "Facebook", "url": "https://www.facebook.com/messages/", "ua": "mobile", "on": True},
-        {"name": "Slack", "url": "https://app.slack.com/client", "ua": "desktop", "on": True},
-        {"name": "WhatsApp", "url": "https://web.whatsapp.com/", "ua": "desktop", "on": False},
-        {"name": "Gmail", "url": "https://mail.google.com/", "ua": "mobile", "on": False},
+        {"name": "Slack", "url": "https://app.slack.com/client", "ua": "desktop", "on": True,
+         "allowed_hosts": ["slack.com"]},
+        {"name": "WhatsApp", "url": "https://web.whatsapp.com/", "ua": "desktop", "on": False,
+         "allowed_hosts": ["whatsapp.com"]},
+        {"name": "Gmail", "url": "https://mail.google.com/", "ua": "mobile", "on": False,
+         "allowed_hosts": ["google.com"]},
     ],
 }
 
@@ -188,6 +193,7 @@ def normalize(raw, defaults: dict | None = None, log: Logger = _no_log) -> dict:
 
     services: list[dict] = []
     seen: dict[str, str] = {}
+    defaults_by_slug = {profile_slug(s["name"]): s for s in defaults["services"]}
     for index, raw_service in enumerate(raw_services):
         service = _clean_service(raw_service, index, log)
         if service is None:
@@ -200,6 +206,12 @@ def normalize(raw, defaults: dict | None = None, log: Logger = _no_log) -> dict:
             )
             continue
         seen[slug] = service["name"]
+        # Un service connu hérite des domaines d'authentification par défaut
+        # (sinon une redirection de connexion serait bloquée) sauf s'il les définit.
+        if "allowed_hosts" not in service and slug in defaults_by_slug:
+            inherited = defaults_by_slug[slug].get("allowed_hosts")
+            if inherited:
+                service["allowed_hosts"] = list(inherited)
         services.append(service)
 
     # Les réseaux ajoutés par une nouvelle version arrivent désactivés : réactiver
